@@ -150,3 +150,4 @@
 [modes=16] Epoch 149/150 | Loss: 0.000024
 [modes=16] Epoch 150/150 | Loss: 0.000024
 [modes=16] Training finished in 13528.05 s
+[modes=16] Resumed from epoch 150/150

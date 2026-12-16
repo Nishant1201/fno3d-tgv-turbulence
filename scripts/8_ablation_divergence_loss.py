@@ -171,7 +171,7 @@ def evaluate_rollout(weights_path, fdns_traj, device, modes=24, width=20):
     kz_1d = torch.fft.rfftfreq(N, d=1.0 / N, device=device)
     kx, ky, kz = torch.meshgrid(k_1d, k_1d, kz_1d, indexing="ij")
 
-    ke_p, enst_p, ke_r, enst_r, div_rms_series = [], [], [], [], []
+    ke_p, enst_p, ke_r, enst_r, div_rms_series, div_ref_series = [], [], [], [], [], []
 
     with torch.no_grad():
         for step in range(fdns_traj.shape[0]):
@@ -197,12 +197,13 @@ def evaluate_rollout(weights_path, fdns_traj, device, modes=24, width=20):
             cz_r = torch.fft.irfftn(1j * (kx * ur_hat[:, 1] - ky * ur_hat[:, 0]), s=(N, N, N))
             enst_r.append((0.5 * torch.mean(cx_r**2 + cy_r**2 + cz_r**2)).item())
 
-            div_rms = torch.sqrt(spectral_div_mse(up_grid, kx, ky, kz)).item()
-            div_rms_series.append(div_rms)
+            div_rms_series.append(torch.sqrt(spectral_div_mse(up_grid, kx, ky, kz)).item())
+            div_ref_series.append(torch.sqrt(spectral_div_mse(ur_grid, kx, ky, kz)).item())
 
     ke_p, ke_r = np.array(ke_p), np.array(ke_r)
     enst_p, enst_r = np.array(enst_p), np.array(enst_r)
     div_rms_arr = np.array(div_rms_series)
+    div_ref_arr = np.array(div_ref_series)
 
     metrics = {
         "u_rel_l2_pct": round(float(np.linalg.norm(pred_traj - fdns_traj) / np.linalg.norm(fdns_traj)) * 100, 3),
@@ -212,7 +213,7 @@ def evaluate_rollout(weights_path, fdns_traj, device, modes=24, width=20):
         "mean_div_rms": float(np.mean(div_rms_arr)),
         "final_div_rms": float(div_rms_arr[-1]),
     }
-    return ke_p, enst_p, ke_r, enst_r, div_rms_arr, metrics
+    return ke_p, enst_p, ke_r, enst_r, div_rms_arr, div_ref_arr, metrics
 
 
 def main():
@@ -249,9 +250,19 @@ def main():
     with h5py.File(test_h5, "r") as f:
         fdns_traj = f["velocity"][0]
 
-    _, _, ke_ref, enst_ref, div_ref, _ = evaluate_rollout(weights_base, fdns_traj, device, modes=24, width=20)
-    ke_base, enst_base, _, _, div_base, m_base = evaluate_rollout(weights_base, fdns_traj, device, modes=24, width=20)
-    ke_div, enst_div, _, _, div_div, m_div = evaluate_rollout(weights_div, fdns_traj, device, modes=24, width=20)
+    #_, _, ke_ref, enst_ref, div_ref, _ = evaluate_rollout(weights_base, fdns_traj, device, modes=24, width=20)
+    #ke_base, enst_base, _, _, div_base, m_base = evaluate_rollout(weights_base, fdns_traj, device, modes=24, width=20)
+    #ke_div, enst_div, _, _, div_div, m_div = evaluate_rollout(weights_div, fdns_traj, device, modes=24, width=20)
+
+    ke_base, enst_base, ke_ref, enst_ref, div_base, div_ref, m_base = evaluate_rollout(
+        weights_base, fdns_traj, device, modes=24, width=20
+    )
+    ke_div, enst_div, _, _, div_div, _, m_div = evaluate_rollout(
+        weights_div, fdns_traj, device, modes=24, width=20
+    )
+    print(
+        f"Filtered DNS ||div u||_rms -> mean: {np.mean(div_ref):.3e}, final: {div_ref[-1]:.3e}"
+    )
 
     rows = [
         {"config": "MSE Only (lambda_div = 0)", **m_base},
@@ -275,23 +286,26 @@ def main():
 
     print("\n" + "\n".join(md_lines))
 
+    exp = int(round(np.log10(lambda_div)))
+    lambda_tex = rf"10^{{{exp}}}" if np.isclose(lambda_div, 10.0 ** exp) else f"{lambda_div:.0e}"
+
     times = np.linspace(0.0, 10.0, fdns_traj.shape[0])
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 5))
 
     ax1.plot(times, enst_ref, "k-", lw=2.0, label=r"Filtered DNS ($256^3 \rightarrow 64^3$)")
     ax1.plot(times, enst_base, "r--", lw=2.0, label=r"3D FNO MSE-Only ($\lambda_{\mathrm{div}}=0$)")
-    ax1.plot(times, enst_div, color="tab:blue", linestyle="-.", lw=1.8, label=rf"3D FNO + Div Loss ($\lambda_{{\mathrm{{div}}}}={lambda_div:.0e}$)")
+    ax1.plot(times, enst_div, color="tab:blue", linestyle="-.", lw=1.8, label=rf"3D FNO + Div Loss ($\lambda_{{\mathrm{{div}}}}={lambda_tex}$)")
     ax1.set_title("Enstrophy Evolution: MSE vs. Divergence-Regularized")
-    ax1.set_xlabel("Time $t$ (s)")
+    ax1.set_xlabel("Dimensionless Time $t$")
     ax1.set_ylabel(r"Enstrophy $\mathcal{E}(t)$")
     ax1.legend()
     ax1.grid(True, linestyle="--", alpha=0.6)
 
     ax2.semilogy(times, np.maximum(div_base, 1e-12), "r--", lw=2.0, label=r"MSE-Only ($\lambda_{\mathrm{div}}=0$)")
-    ax2.semilogy(times, np.maximum(div_div, 1e-12), color="tab:blue", linestyle="-.", lw=1.8, label=rf"+ Div Loss ($\lambda_{{\mathrm{{div}}}}={lambda_div:.0e}$)")
+    ax2.semilogy(times, np.maximum(div_div, 1e-12), color="tab:blue", linestyle="-.", lw=1.8, label=rf"+ Div Loss ($\lambda_{{\mathrm{{div}}}}={lambda_tex}$)")
     ax2.semilogy(times, np.maximum(div_ref, 1e-12), "k:", lw=1.5, label=r"Filtered DNS Reference")
     ax2.set_title(r"Divergence Residual $\|\nabla \cdot \mathbf{u}\|_{\mathrm{rms}}$ vs. Time")
-    ax2.set_xlabel("Time $t$ (s)")
+    ax2.set_xlabel("Dimensionless Time $t$")
     ax2.set_ylabel(r"RMS Divergence $\|\nabla \cdot \mathbf{u}\|_{\mathrm{rms}}$")
     ax2.legend()
     ax2.grid(True, which="both", linestyle="--", alpha=0.6)

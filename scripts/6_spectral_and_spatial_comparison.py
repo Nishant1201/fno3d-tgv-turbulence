@@ -256,8 +256,8 @@ def main():
         e_ref = Ek_fdns[2] * (k_ref / 3.0) ** (-5.0 / 3.0) * 1.8
         ax.loglog(k_ref, e_ref, color="tab:green", linestyle="-.", lw=1.4, label=r"$k^{-5/3}$ Reference")
 
-        ax.axvline(x=MODES, color="gray", linestyle=":", lw=1.4, label=rf"$k_{{\mathrm{{modes}}}} = {MODES}$")
-        ax.set_title(f"Energy Spectrum at $t = {t_val:.1f}$ s")
+        ax.axvline(x=MODES, color="gray", linestyle=":", lw=1.4, label=rf"$M = {MODES}$")
+        ax.set_title(f"Energy Spectrum at $t = {t_val:.1f}$")
         ax.set_xlabel(r"Wavenumber $k$")
         ax.set_xlim(1, 32)
         ax.set_ylim(1e-7, 2e-1)
@@ -273,9 +273,9 @@ def main():
     print(f"Saved -> {fig5_path}")
 
     # =========================================================================
-    # FIGURE 6: Spatial Vorticity |omega| and Q-Criterion at Peak Enstrophy (t = 8.5s)
+    # FIGURE 6: Spatial Vorticity |omega| and Q-Criterion at Peak Enstrophy (t = 8.5)
     # =========================================================================
-    contour_idx = 85  # t = 8.5 s
+    contour_idx = 85  # t = 8.5
     mid_z = fdns_traj.shape[3] // 2
 
     w_fdns, q_fdns = compute_vorticity_and_q(fdns_traj[contour_idx], device)
@@ -304,7 +304,7 @@ def main():
     ]
     for col, (arr, title) in enumerate(w_panels):
         im = axes[0, col].imshow(arr.T, origin="lower", extent=extent, cmap="inferno", vmin=0, vmax=w_vmax)
-        axes[0, col].set_title(f"{title} ($t=8.5$ s)")
+        axes[0, col].set_title(f"{title} ($t=8.5$)")
         plt.colorbar(im, ax=axes[0, col], fraction=0.046, pad=0.04)
 
     # Row 2: Q-Criterion
@@ -315,7 +315,7 @@ def main():
     ]
     for col, (arr, title) in enumerate(q_panels):
         im = axes[1, col].imshow(arr.T, origin="lower", extent=extent, cmap="RdBu_r", vmin=-q_lim, vmax=q_lim)
-        axes[1, col].set_title(f"{title} ($t=8.5$ s)")
+        axes[1, col].set_title(f"{title} ($t=8.5$)")
         plt.colorbar(im, ax=axes[1, col], fraction=0.046, pad=0.04)
 
     for ax in axes.flat:

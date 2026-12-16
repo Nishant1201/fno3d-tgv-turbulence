@@ -1,3 +1,4 @@
+import argparse
 import sys
 import json
 import time
@@ -254,7 +255,7 @@ def compute_series_and_metrics(traj, ref_traj, device):
     return ke_p, enst_p, ke_r, enst_r, metrics
 
 
-def main():
+def main(plot_only=False):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     test_h5 = PROJECT_ROOT / "data" / "test_data_64.h5"
     weights_path = PROJECT_ROOT / "checkpoints" / "fno3d_weights_latest.pth"
@@ -270,18 +271,19 @@ def main():
     u0_64 = fdns_traj[0]
     num_steps = fdns_traj.shape[0] - 1
 
-    # 1. Benchmark single-trajectory Filtered DNS (256^3 -> 64^3) runtime
-    print("Benchmarking Case 1: Filtered DNS (256^3 -> 64^3, 1 trajectory)...")
-    _, fdns_time_1traj, fdns_vram_mb = run_pseudospectral_rk4_single(
-        N_sim=256,
-        N_save=64,
-        phase=(0.0, 0.0, 0.0),
-        T=10.0,
-        dt=0.01,
-        snapshot_dt=0.1,
-        nu=0.000625,
-        record_snapshots=True,
-    )
+    if not plot_only:
+        # 1. Benchmark single-trajectory Filtered DNS (256^3 -> 64^3) runtime
+        print("Benchmarking Case 1: Filtered DNS (256^3 -> 64^3, 1 trajectory)...")
+        _, fdns_time_1traj, fdns_vram_mb = run_pseudospectral_rk4_single(
+            N_sim=256,
+            N_save=64,
+            phase=(0.0, 0.0, 0.0),
+            T=10.0,
+            dt=0.01,
+            snapshot_dt=0.1,
+            nu=0.000625,
+            record_snapshots=True,
+        )
 
     # 2. Benchmark & evaluate 3D FNO Surrogate (64^3)
     print("Benchmarking Case 2: 3D FNO Surrogate (64^3, modes=24, width=20)...")
@@ -308,59 +310,60 @@ def main():
         nat64_traj, fdns_traj, device
     )
 
-    # 4. Save JSON & Markdown Benchmark Tables
-    records = [
-        {
-            "case": "Filtered DNS (256^3 -> 64^3)",
-            "wall_time_s": round(fdns_time_1traj, 3),
-            "ms_per_snap": round((fdns_time_1traj / num_steps) * 1000, 2),
-            "speedup_vs_256_dns": 1.0,
-            "peak_mem_mb": round(fdns_vram_mb, 1),
-            "u_rel_l2_pct": 0.0,
-            "ke_rel_l2_pct": 0.0,
-            "enst_rel_l2_pct": 0.0,
-            "ke_final_err_pct": 0.0,
-            "enst_peak_err_pct": 0.0,
-        },
-        {
-            "case": "3D FNO Surrogate (64^3)",
-            "wall_time_s": round(fno_time, 3),
-            "ms_per_snap": round((fno_time / num_steps) * 1000, 2),
-            "speedup_vs_256_dns": round(fdns_time_1traj / fno_time, 1),
-            "peak_mem_mb": round(fno_vram_mb, 1),
-            **fno_metrics,
-        },
-        {
-            "case": "Native Solver (64^3)",
-            "wall_time_s": round(nat64_time, 3),
-            "ms_per_snap": round((nat64_time / num_steps) * 1000, 2),
-            "speedup_vs_256_dns": round(fdns_time_1traj / nat64_time, 1),
-            "peak_mem_mb": round(nat64_vram_mb, 1),
-            **nat64_metrics,
-        },
-    ]
+    if not plot_only:
+        # 4. Save JSON & Markdown Benchmark Tables
+        records = [
+            {
+                "case": "Filtered DNS (256^3 -> 64^3)",
+                "wall_time_s": round(fdns_time_1traj, 3),
+                "ms_per_snap": round((fdns_time_1traj / num_steps) * 1000, 2),
+                "speedup_vs_256_dns": 1.0,
+                "peak_mem_mb": round(fdns_vram_mb, 1),
+                "u_rel_l2_pct": 0.0,
+                "ke_rel_l2_pct": 0.0,
+                "enst_rel_l2_pct": 0.0,
+                "ke_final_err_pct": 0.0,
+                "enst_peak_err_pct": 0.0,
+            },
+            {
+                "case": "3D FNO Surrogate (64^3)",
+                "wall_time_s": round(fno_time, 3),
+                "ms_per_snap": round((fno_time / num_steps) * 1000, 2),
+                "speedup_vs_256_dns": round(fdns_time_1traj / fno_time, 1),
+                "peak_mem_mb": round(fno_vram_mb, 1),
+                **fno_metrics,
+            },
+            {
+                "case": "Native Solver (64^3)",
+                "wall_time_s": round(nat64_time, 3),
+                "ms_per_snap": round((nat64_time / num_steps) * 1000, 2),
+                "speedup_vs_256_dns": round(fdns_time_1traj / nat64_time, 1),
+                "peak_mem_mb": round(nat64_vram_mb, 1),
+                **nat64_metrics,
+            },
+        ]
 
-    json_path = bench_dir / "benchmark_summary.json"
-    md_path = bench_dir / "benchmark_summary.md"
+        json_path = bench_dir / "benchmark_summary.json"
+        md_path = bench_dir / "benchmark_summary.md"
 
-    with open(json_path, "w") as jf:
-        json.dump(records, jf, indent=2)
+        with open(json_path, "w") as jf:
+            json.dump(records, jf, indent=2)
 
-    lines = [
-        "| Case | Wall Time (s) | ms / Snapshot | Speedup vs. $256^3$ DNS | Peak Mem (MB) | Rel. $L_2$ $\\mathbf{u}$ (%) | Rel. $L_2$ $E_k$ (%) | Rel. $L_2$ $\\mathcal{E}$ (%) | $E_k(T)$ Err (%) | $\\mathcal{E}_{\\max}$ Err (%) |",
-        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
-    ]
-    for r in records:
-        lines.append(
-            f"| {r['case']} | {r['wall_time_s']} | {r['ms_per_snap']} | {r['speedup_vs_256_dns']}x | "
-            f"{r['peak_mem_mb']} | {r['u_rel_l2_pct']} | {r['ke_rel_l2_pct']} | {r['enst_rel_l2_pct']} | "
-            f"{r['ke_final_err_pct']} | {r['enst_peak_err_pct']} |"
-        )
+        lines = [
+            "| Case | Wall Time (s) | ms / Snapshot | Speedup vs. $256^3$ DNS | Peak Mem (MB) | Rel. $L_2$ $\\mathbf{u}$ (%) | Rel. $L_2$ $E_k$ (%) | Rel. $L_2$ $\\mathcal{E}$ (%) | $E_k(T)$ Err (%) | $\\mathcal{E}_{\\max}$ Err (%) |",
+            "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        ]
+        for r in records:
+            lines.append(
+                f"| {r['case']} | {r['wall_time_s']} | {r['ms_per_snap']} | {r['speedup_vs_256_dns']}x | "
+                f"{r['peak_mem_mb']} | {r['u_rel_l2_pct']} | {r['ke_rel_l2_pct']} | {r['enst_rel_l2_pct']} | "
+                f"{r['ke_final_err_pct']} | {r['enst_peak_err_pct']} |"
+            )
 
-    with open(md_path, "w") as mf:
-        mf.write("\n".join(lines) + "\n")
+        with open(md_path, "w") as mf:
+            mf.write("\n".join(lines) + "\n")
 
-    print("\n" + "\n".join(lines))
+        print("\n" + "\n".join(lines))
 
     # 5. Generate Three-Way Comparison Plot (fig4_native64_vs_fno_fdns.png)
     times = np.linspace(0.0, 10.0, fdns_traj.shape[0])
@@ -370,7 +373,7 @@ def main():
     ax1.plot(times, fno_ke, "r--", lw=2.0, label=r"3D FNO Surrogate ($64^3$)")
     ax1.plot(times, nat64_ke, color="tab:blue", linestyle="-.", lw=1.8, label=r"Native Solver ($64^3$)")
     ax1.set_title("Kinetic Energy Decay vs. Time")
-    ax1.set_xlabel("Time $t$ (s)")
+    ax1.set_xlabel("Dimensionless Time $t$")
     ax1.set_ylabel(r"Kinetic Energy $E_k(t)$")
     ax1.legend()
     ax1.grid(True, linestyle="--", alpha=0.6)
@@ -379,7 +382,7 @@ def main():
     ax2.plot(times, fno_enst, "r--", lw=2.0, label=r"3D FNO Surrogate ($64^3$)")
     ax2.plot(times, nat64_enst, color="tab:blue", linestyle="-.", lw=1.8, label=r"Native Solver ($64^3$)")
     ax2.set_title("Enstrophy Evolution vs. Time")
-    ax2.set_xlabel("Time $t$ (s)")
+    ax2.set_xlabel("Dimensionless Time $t$")
     ax2.set_ylabel(r"Enstrophy $\mathcal{E}(t)$")
     ax2.legend()
     ax2.grid(True, linestyle="--", alpha=0.6)
@@ -390,9 +393,13 @@ def main():
     plt.close(fig)
 
     print(f"\nSaved Figure   -> {fig_path}")
-    print(f"Saved JSON     -> {json_path}")
-    print(f"Saved Markdown -> {md_path}")
+    if not plot_only:
+        print(f"Saved JSON     -> {json_path}")
+        print(f"Saved Markdown -> {md_path}")
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description="Benchmark and plot 3D FNO vs Filtered DNS and Native 64^3 solver.")
+    parser.add_argument("--plot-only", action="store_true", help="Skip 256^3 DNS timing and benchmark table overwrite; only regenerate fig4.")
+    args = parser.parse_args()
+    main(plot_only=args.plot_only)

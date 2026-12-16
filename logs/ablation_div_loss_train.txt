@@ -151,3 +151,6 @@
 [div_lam=0.01] Epoch 149/150 | Loss: 2.218835e-05
 [div_lam=0.01] Epoch 150/150 | Loss: 2.199778e-05
 [div_lam=0.01] Completed in 23647.47 s
+[div_lam=0.01] Resumed from epoch 150/150
+[div_lam=0.01] Resumed from epoch 150/150
+[div_lam=0.01] Resumed from epoch 150/150

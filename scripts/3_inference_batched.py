@@ -1,9 +1,16 @@
 
+import sys
+from pathlib import Path
 import torch
 import numpy as np
 import h5py
 import matplotlib.pyplot as plt
-from fno_model import FNO3d
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from src.fno_model import FNO3d
 
 def compute_physics_metrics(u_tensor):
     N = u_tensor.shape[1]
@@ -28,8 +35,13 @@ def compute_physics_metrics(u_tensor):
 if __name__ == "__main__":
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     
+    weights_path = PROJECT_ROOT / "checkpoints" / "fno3d_weights_latest.pth"
+    test_h5 = PROJECT_ROOT / "data" / "test_data_64.h5"
+    fig_dir = PROJECT_ROOT / "results" / "figures"
+    fig_dir.mkdir(parents=True, exist_ok=True)
+
     model = FNO3d(modes=24, width=20).to(device)
-    model.load_state_dict(torch.load("fno3d_weights.pth", weights_only=True))
+    model.load_state_dict(torch.load(weights_path, map_location=device, weights_only=True))
     model.eval()
     print("Model loaded successfully.")
 
@@ -42,7 +54,7 @@ if __name__ == "__main__":
     # 10 timesteps = ~2.01 GB of System RAM, perfectly safe for a 16 GB machine
     CHUNK_SIZE = 10 
     
-    with h5py.File("test_data_64.h5", 'r') as f:
+    with h5py.File(test_h5, 'r') as f:
         test_data_ref = f['velocity']
         num_timesteps = test_data_ref.shape[1]
         
@@ -85,7 +97,7 @@ if __name__ == "__main__":
     ax1.plot(times, true_ke, 'k-', label=r'CuPy Ground Truth ($256^3 \rightarrow 64^3$)')
     ax1.plot(times, fno_ke, 'r--', label=r'FNO Prediction ($64^3$)')
     ax1.set_title('Kinetic Energy Decay vs Time')
-    ax1.set_xlabel('Time (s)')
+    ax1.set_xlabel('Dimensionless Time $t$')
     ax1.set_ylabel('Kinetic Energy')
     ax1.legend()
     ax1.grid(True)
@@ -93,11 +105,13 @@ if __name__ == "__main__":
     ax2.plot(times, true_enst, 'k-', label=r'CuPy Ground Truth ($256^3 \rightarrow 64^3$)')
     ax2.plot(times, fno_enst, 'r--', label=r'FNO Prediction ($64^3$)')
     ax2.set_title('Enstrophy Evolution vs Time')
-    ax2.set_xlabel('Time (s)')
+    ax2.set_xlabel('Dimensionless Time $t$')
     ax2.set_ylabel('Enstrophy')
     ax2.legend()
     ax2.grid(True)
 
     plt.tight_layout()
-    plt.savefig("fno_inference_64_batched.png", dpi=300)
-    print("Done! Evaluation saved to fno_inference_64_batched.png")
+    fig_out = fig_dir / "fno_inference_64_batched.png"
+    plt.savefig(fig_out, dpi=300)
+    plt.close(fig)
+    print(f"Done! Evaluation saved to {fig_out}")

@@ -1,8 +1,15 @@
+import sys
+from pathlib import Path
 import torch
 import numpy as np
 import h5py
 import matplotlib.pyplot as plt
-from fno_model import FNO3d
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from src.fno_model import FNO3d
 
 # Set publication-quality Matplotlib defaults
 plt.rcParams.update({
@@ -93,11 +100,15 @@ def compute_isotropic_energy_spectrum(u_tensor):
 
 if __name__ == "__main__":
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    weights_path = PROJECT_ROOT / "checkpoints" / "fno3d_weights_latest.pth"
+    test_h5 = PROJECT_ROOT / "data" / "test_data_64.h5"
+    fig_dir = PROJECT_ROOT / "results" / "figures"
+    fig_dir.mkdir(parents=True, exist_ok=True)
     
     MODES = 24
     WIDTH = 20
     model = FNO3d(modes=MODES, width=WIDTH).to(device)
-    model.load_state_dict(torch.load("fno3d_weights.pth", map_location=device, weights_only=True))
+    model.load_state_dict(torch.load(weights_path, map_location=device, weights_only=True))
     model.eval()
     print(f"Loaded FNO3d(modes={MODES}, width={WIDTH}) on {device}.")
 
@@ -105,9 +116,9 @@ if __name__ == "__main__":
     fno_ke, fno_enst = [], []
     true_ke, true_enst = [], []
     
-    # Snapshot indices for spectral & spatial diagnostics: t = 4.0s (40), 8.5s (85), 10.0s (100)
+    # Snapshot indices for spectral & spatial diagnostics: t = 4.0 (40), 8.5 (85), 10.0 (100)
     spectrum_steps = {40: 4.0, 85: 8.5, 100: 10.0}
-    contour_step = 85  # t = 8.5s (Peak Enstrophy / Turbulent Dissipation)
+    contour_step = 85  # t = 8.5 (Peak Enstrophy / Turbulent Dissipation)
     
     spectra_data = {}
     spatial_snapshots = {}
@@ -115,7 +126,7 @@ if __name__ == "__main__":
     CHUNK_SIZE = 10
     
     print("Executing Autoregressive Rollout vs. Filtered DNS (64^3)...")
-    with h5py.File("test_data_64.h5", 'r') as f:
+    with h5py.File(test_h5, 'r') as f:
         test_data_ref = f['velocity']
         num_timesteps = test_data_ref.shape[1]
         
@@ -173,7 +184,7 @@ if __name__ == "__main__":
     ax1.plot(times, true_ke, 'k-', lw=2, label=r'Filtered DNS ($256^3 \rightarrow 64^3$)')
     ax1.plot(times, fno_ke, 'r--', lw=2, label=r'3D FNO Surrogate ($64^3$)')
     ax1.set_title('Kinetic Energy Decay vs. Time')
-    ax1.set_xlabel('Time $t$ (s)')
+    ax1.set_xlabel('Dimensionless Time $t$')
     ax1.set_ylabel(r'Kinetic Energy $E_k(t)$')
     ax1.legend()
     ax1.grid(True, linestyle='--', alpha=0.6)
@@ -181,15 +192,16 @@ if __name__ == "__main__":
     ax2.plot(times, true_enst, 'k-', lw=2, label=r'Filtered DNS ($256^3 \rightarrow 64^3$)')
     ax2.plot(times, fno_enst, 'r--', lw=2, label=r'3D FNO Surrogate ($64^3$)')
     ax2.set_title('Enstrophy Evolution vs. Time')
-    ax2.set_xlabel('Time $t$ (s)')
+    ax2.set_xlabel('Dimensionless Time $t$')
     ax2.set_ylabel(r'Enstrophy $\mathcal{E}(t)$')
     ax2.legend()
     ax2.grid(True, linestyle='--', alpha=0.6)
 
     plt.tight_layout()
-    plt.savefig("fig1_temporal_ke_enstrophy.png", dpi=300)
+    fig1_path = fig_dir / "fig1_temporal_ke_enstrophy.png"
+    plt.savefig(fig1_path, dpi=300)
     plt.close(fig1)
-    print("Saved -> fig1_temporal_ke_enstrophy.png")
+    print(f"Saved -> {fig1_path}")
 
     # =========================================================================
     # FIGURE 2: 3D Isotropic Energy Spectra E(k) across Flow Regimes
@@ -212,7 +224,7 @@ if __name__ == "__main__":
         # FNO Spectral Convolution Cutoff (k_modes = 24)
         ax.axvline(x=MODES, color='gray', linestyle=':', lw=1.5, label=rf'$k_{{\mathrm{{modes}}}} = {MODES}$')
         
-        ax.set_title(f'Energy Spectrum at $t = {t_val:.1f}$ s')
+        ax.set_title(f'Energy Spectrum at $t = {t_val:.1f}$')
         ax.set_xlabel(r'Wavenumber $k$')
         ax.set_xlim(1, 32)
         ax.set_ylim(1e-8, 2e-1)
@@ -222,9 +234,10 @@ if __name__ == "__main__":
     axes[0].legend(loc='lower left')
     
     plt.tight_layout()
-    plt.savefig("fig2_energy_spectrum_Ek.png", dpi=300)
+    fig2_path = fig_dir / "fig2_energy_spectrum_Ek.png"
+    plt.savefig(fig2_path, dpi=300)
     plt.close(fig2)
-    print("Saved -> fig2_energy_spectrum_Ek.png")
+    print(f"Saved -> {fig2_path}")
 
     # =========================================================================
     # FIGURE 3: Spatial Vorticity |omega| and Q-Criterion at Peak Dissipation
@@ -239,11 +252,11 @@ if __name__ == "__main__":
     w_vmax = max(w_true.max(), w_pred.max())
     
     im00 = axes[0, 0].imshow(w_true.T, origin='lower', extent=extent, cmap='inferno', vmin=0, vmax=w_vmax)
-    axes[0, 0].set_title(r'Filtered DNS: $|\boldsymbol{\omega}|$ ($t=8.5$ s)')
+    axes[0, 0].set_title(r'Filtered DNS: $|\boldsymbol{\omega}|$ ($t=8.5$)')
     plt.colorbar(im00, ax=axes[0, 0], fraction=0.046, pad=0.04)
     
     im01 = axes[0, 1].imshow(w_pred.T, origin='lower', extent=extent, cmap='inferno', vmin=0, vmax=w_vmax)
-    axes[0, 1].set_title(r'3D FNO Surrogate: $|\boldsymbol{\omega}|$ ($t=8.5$ s)')
+    axes[0, 1].set_title(r'3D FNO Surrogate: $|\boldsymbol{\omega}|$ ($t=8.5$)')
     plt.colorbar(im01, ax=axes[0, 1], fraction=0.046, pad=0.04)
     
     im02 = axes[0, 2].imshow(w_err.T, origin='lower', extent=extent, cmap='viridis', vmin=0)
@@ -257,11 +270,11 @@ if __name__ == "__main__":
     q_lim = max(np.abs(q_true).max(), np.abs(q_pred).max()) * 0.8
     
     im10 = axes[1, 0].imshow(q_true.T, origin='lower', extent=extent, cmap='RdBu_r', vmin=-q_lim, vmax=q_lim)
-    axes[1, 0].set_title(r'Filtered DNS: $Q$-Criterion ($t=8.5$ s)')
+    axes[1, 0].set_title(r'Filtered DNS: $Q$-Criterion ($t=8.5$)')
     plt.colorbar(im10, ax=axes[1, 0], fraction=0.046, pad=0.04)
     
     im11 = axes[1, 1].imshow(q_pred.T, origin='lower', extent=extent, cmap='RdBu_r', vmin=-q_lim, vmax=q_lim)
-    axes[1, 1].set_title(r'3D FNO Surrogate: $Q$-Criterion ($t=8.5$ s)')
+    axes[1, 1].set_title(r'3D FNO Surrogate: $Q$-Criterion ($t=8.5$)')
     plt.colorbar(im11, ax=axes[1, 1], fraction=0.046, pad=0.04)
     
     im12 = axes[1, 2].imshow(q_err.T, origin='lower', extent=extent, cmap='viridis', vmin=0)
@@ -273,6 +286,7 @@ if __name__ == "__main__":
         ax.set_ylabel('$y$')
 
     plt.tight_layout()
-    plt.savefig("fig3_vorticity_and_Q_contours.png", dpi=300)
+    fig3_path = fig_dir / "fig3_vorticity_and_Q_contours.png"
+    plt.savefig(fig3_path, dpi=300)
     plt.close(fig3)
-    print("Saved -> fig3_vorticity_and_Q_contours.png")
+    print(f"Saved -> {fig3_path}")

@@ -1,7 +1,10 @@
 import os
 import re
+from pathlib import Path
 import numpy as np
 import matplotlib.pyplot as plt
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 def parse_training_logs(log_filepath):
     epochs = []
@@ -26,8 +29,10 @@ def parse_training_logs(log_filepath):
     return np.array(epochs), np.array(losses)
 
 if __name__ == "__main__":
-    log_path = os.path.join("logs", "training_logs.txt")
-    output_plot = os.path.join("logs", "training_loss_curve.png")
+    log_path = PROJECT_ROOT / "logs" / "training_logs.txt"
+    output_plot_logs = PROJECT_ROOT / "logs" / "training_loss_curve.png"
+    output_plot_figs = PROJECT_ROOT / "results" / "figures" / "training_loss_curve.png"
+    output_plot_figs.parent.mkdir(parents=True, exist_ok=True)
     
     epochs, losses = parse_training_logs(log_path)
     print(f"Parsed {len(epochs)} epochs from {log_path} (Min Loss: {losses.min():.6f} at Epoch {epochs[losses.argmin()]})")
@@ -51,15 +56,17 @@ if __name__ == "__main__":
         if step_ep < max_ep:
             ax2.axvline(
                 x=step_ep, color='k', linestyle=':', alpha=0.7,
-                label='LR Halved (StepLR)' if step_ep == 50 else None
+                label=r'LR Decay ($\gamma = 0.5$)' if step_ep == 50 else None
             )
 
     ax2.set_title('Training Loss vs. Epochs (Log Scale)')
     ax2.set_xlabel('Epoch')
-    ax2.set_ylabel(r'Total Unrolled Loss ($\log_{10}$)')
+    ax2.set_ylabel('Total Unrolled Loss')
     ax2.grid(True, which="both", linestyle='--', alpha=0.6)
     ax2.legend()
 
     plt.tight_layout()
-    plt.savefig(output_plot, dpi=300)
-    print(f"Saved loss plot to {output_plot}")
+    plt.savefig(output_plot_logs, dpi=300)
+    plt.savefig(output_plot_figs, dpi=300)
+    plt.close(fig)
+    print(f"Saved loss plot to {output_plot_logs} and {output_plot_figs}")
